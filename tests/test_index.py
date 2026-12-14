@@ -1,6 +1,7 @@
 """Tests for tinyflux.index module."""
 
 from datetime import datetime, timezone, timedelta
+from typing import cast
 import pytest
 
 from tinyflux import Point, FieldQuery, TagQuery, MeasurementQuery, TimeQuery
@@ -616,14 +617,9 @@ def test_get_field_values_measurement_filtering():
     assert nonexistent_field == []
 
 
-def test_all_get_methods_measurement_filtering_consistency():
-    """Test that all get_* methods properly filter by measurement.
-
-    This comprehensive test verifies that get_field_keys, get_field_values,
-    get_tag_keys, and get_tag_values all correctly filter by measurement
-    and don't suffer from similar bugs.
-    """
-    # Create index with points from different measurements
+@pytest.fixture
+def index_with_two_measurements() -> Index:
+    """Build an index with both shared and measurement-specific keys."""
     index = Index()
     base_time = datetime.now(timezone.utc)
 
@@ -657,8 +653,14 @@ def test_all_get_methods_measurement_filtering_consistency():
 
     # Build index
     index.build([p1, p2, p3, p4])
+    return index
 
-    # Test get_field_keys filtering
+
+def test_get_field_keys_filters_by_measurement(
+    index_with_two_measurements: Index,
+):
+    """Keep field keys from crossing measurement boundaries."""
+    index = index_with_two_measurements
     measurement1_field_keys = index.get_field_keys("measurement1")
     measurement2_field_keys = index.get_field_keys("measurement2")
     assert measurement1_field_keys == {"temperature", "humidity", "pressure"}
@@ -670,9 +672,18 @@ def test_all_get_methods_measurement_filtering_consistency():
         "pressure" not in measurement2_field_keys
     )  # Should not leak from measurement1
 
-    # Test get_field_values filtering (the one that was buggy)
-    measurement1_temps = index.get_field_values("temperature", "measurement1")
-    measurement2_temps = index.get_field_values("temperature", "measurement2")
+
+def test_get_field_values_filters_by_measurement(
+    index_with_two_measurements: Index,
+):
+    """Keep field values from crossing measurement boundaries."""
+    index = index_with_two_measurements
+    measurement1_temps = cast(
+        list[float], index.get_field_values("temperature", "measurement1")
+    )
+    measurement2_temps = cast(
+        list[float], index.get_field_values("temperature", "measurement2")
+    )
     assert sorted(measurement1_temps) == [20.0, 25.0]
     assert sorted(measurement2_temps) == [30.0, 35.0]
     # Verify no cross-contamination
@@ -681,7 +692,12 @@ def test_all_get_methods_measurement_filtering_consistency():
     assert 20.0 not in measurement2_temps
     assert 25.0 not in measurement2_temps
 
-    # Test get_tag_keys filtering
+
+def test_get_tag_keys_filters_by_measurement(
+    index_with_two_measurements: Index,
+):
+    """Keep tag keys from crossing measurement boundaries."""
+    index = index_with_two_measurements
     measurement1_tag_keys = index.get_tag_keys("measurement1")
     measurement2_tag_keys = index.get_tag_keys("measurement2")
     assert measurement1_tag_keys == {"device", "type"}
@@ -693,7 +709,12 @@ def test_all_get_methods_measurement_filtering_consistency():
         "type" not in measurement2_tag_keys
     )  # Should not leak from measurement1
 
-    # Test get_tag_values filtering
+
+def test_get_tag_values_filters_by_measurement(
+    index_with_two_measurements: Index,
+):
+    """Keep tag values from crossing measurement boundaries."""
+    index = index_with_two_measurements
     measurement1_tag_values = index.get_tag_values(measurement="measurement1")
     measurement2_tag_values = index.get_tag_values(measurement="measurement2")
 
