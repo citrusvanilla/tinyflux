@@ -63,7 +63,10 @@ def _hashable_rhs(rhs: Any) -> Any:
         return _HashableRHS(bool, rhs, rhs)
 
     if isinstance(rhs, (int, float)):
-        return _HashableRHS("number", float(rhs), rhs)
+        # Keep the value as given. int and float still hash equally (1 and
+        # 1.0 stay equivalent), but large ints no longer collapse to the same
+        # float, which made distinct queries compare equal.
+        return _HashableRHS("number", rhs, rhs)
 
     return _HashableRHS(type(rhs), rhs, rhs)
 
