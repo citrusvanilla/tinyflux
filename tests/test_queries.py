@@ -651,6 +651,22 @@ def test_bool_numeric_field_query_hash_identity():
     assert (q_false | q_zero) != (q_zero | q_zero)
 
 
+def test_large_int_field_query_hash_identity():
+    """Test large int field queries are not collapsed by float conversion."""
+    q1 = FieldQuery().a == 2**53
+    q2 = FieldQuery().a == 2**53 + 1
+    ns1 = FieldQuery().ns == 1_700_000_000_000_000_001
+    ns2 = FieldQuery().ns == 1_700_000_000_000_000_002
+
+    assert q1 != q2
+    assert ns1 != ns2
+    assert hash(q1) != hash(q2)
+    assert hash(ns1) != hash(ns2)
+    assert len({q1, q2}) == 2
+    assert len({ns1, ns2}) == 2
+    assert (q1 & (TagQuery().b == "x")) != (q2 & (TagQuery().b == "x"))
+
+
 def test_empty_query_evaluation():
     """Test calling an empty query raises Exception."""
     with pytest.raises(TypeError):
