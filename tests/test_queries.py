@@ -507,6 +507,11 @@ def test_regex():
     assert not q(Point())
     assert hash(q)
 
+    # A None tag value does not match, like the other comparisons.
+    assert not TagQuery().val.matches("ab.")(Point(tags={"val": None}))
+    assert not TagQuery().val.search("b")(Point(tags={"val": None}))
+    assert (~TagQuery().val.search("b"))(Point(tags={"val": None}))
+
     with pytest.raises(
         RuntimeError, match="Regex query not supported for FieldQuery."
     ):
