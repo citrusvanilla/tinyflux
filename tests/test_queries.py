@@ -3,10 +3,11 @@
 import operator
 from datetime import datetime, timezone, timedelta
 from itertools import combinations
+from typing import Any
 
 import pytest
 
-from tinyflux import Point
+from tinyflux import Point, TinyFlux
 from tinyflux.queries import (
     CompoundQuery,
     BaseQuery,
@@ -15,7 +16,19 @@ from tinyflux.queries import (
     MeasurementQuery,
     TimeQuery,
     SimpleQuery,
+    _as_python_float,
 )
+from tinyflux.storages import MemoryStorage
+
+
+def _fake_numpy_float(type_name: str, value: float) -> Any:
+    """Return an object that looks like a NumPy float scalar of that type."""
+    fake_type = type(
+        type_name,
+        (),
+        {"__module__": "numpy", "__float__": lambda self: value},
+    )
+    return fake_type()
 
 
 def test_init():
@@ -665,6 +678,116 @@ def test_large_int_field_query_hash_identity():
     assert len({q1, q2}) == 2
     assert len({ns1, ns2}) == 2
     assert (q1 & (TagQuery().b == "x")) != (q2 & (TagQuery().b == "x"))
+
+
+def test_numpy_float_field_query_matches_python_float():
+    """Test a NumPy float builds the same query as its Python float."""
+    np = pytest.importorskip("numpy")
+
+    q_float64 = FieldQuery().n == np.float64(1.5)
+    q_float32 = FieldQuery().n == np.float32(1.5)
+    q_float16 = FieldQuery().n == np.float16(1.5)
+    q_python = FieldQuery().n == 1.5
+    q_python_int = FieldQuery().n == 1
+
+    assert q_float64 == q_python
+    assert q_float32 == q_python
+    assert q_float16 == q_python
+    assert hash(q_float32) == hash(q_python)
+    assert hash(q_float16) == hash(q_python)
+    assert q_float32 != q_python_int
+
+    # A result saved under the Python query is found by the NumPy query, and
+    # the other way round.
+    db = TinyFlux(storage=MemoryStorage)
+    db.insert(Point(fields={"n": 1.5}))
+
+    assert len(db.search(q_python)) == 1
+    assert db.search(q_float64) == db.search(q_python)
+    assert db.search(q_float32) == db.search(q_python)
+    assert db.search(q_float16) == db.search(q_python)
+
+
+def test_numpy_float_query_matches_only_the_exact_large_int():
+    """Test a NumPy float query does not match a neighbouring large int."""
+    np = pytest.importorskip("numpy")
+
+    db = TinyFlux(storage=MemoryStorage)
+    db.insert(Point(fields={"n": 2**53}))
+    db.insert(Point(fields={"n": 2**53 + 1}))
+
+    # A Python float only ever matches the value it can hold.
+    assert [
+        p.fields["n"] for p in db.search(FieldQuery().n == float(2**53))
+    ] == [2**53]
+
+    # NumPy compares a stored int with a NumPy float by coercing the int, so
+    # both rows would match. The query converts the scalar first and matches
+    # the single row the Python float query matches.
+    assert [
+        p.fields["n"] for p in db.search(FieldQuery().n == np.float64(2**53))
+    ] == [2**53]
+    assert [
+        p.fields["n"]
+        for p in db.search(FieldQuery().n == np.float64(2**53 + 1))
+    ] == [2**53]
+
+    # The exact integer query still finds the odd value.
+    assert [
+        p.fields["n"] for p in db.search(FieldQuery().n == 2**53 + 1)
+    ] == [2**53 + 1]
+
+
+def test_numpy_non_float_scalars_behave_as_before():
+    """Test every other NumPy scalar is left exactly as it was."""
+    np = pytest.importorskip("numpy")
+
+    # Integers, bools and bytes are still refused by the field and tag
+    # validation, as they are for the matching Python types.
+    with pytest.raises(TypeError):
+        FieldQuery().n == np.int64(2**53 + 1)
+
+    with pytest.raises(TypeError):
+        FieldQuery().n == np.bool_(True)
+
+    with pytest.raises(TypeError):
+        TagQuery().t == np.bytes_(b"x")
+
+    # np.longdouble is wider than a Python float wherever the platform says
+    # so, and a Python float would drop its low bits.
+    if np.dtype(np.longdouble).itemsize > 8:
+        with pytest.raises(TypeError):
+            FieldQuery().n == np.longdouble(2**64 + 1)
+
+    # A NumPy string is already a str, so it is still accepted and still
+    # searches like one. Its query is not identical to the str query, which is
+    # the behaviour it has today and outside what this change touches.
+    db = TinyFlux(storage=MemoryStorage)
+    db.insert(Point(tags={"t": "x"}))
+    assert len(db.search(TagQuery().t == np.str_("x"))) == 1
+
+    # A masked value is missing, not a number. It is not turned into a float,
+    # so it cannot quietly match a real value.
+    assert _as_python_float(np.ma.masked) is np.ma.masked
+
+
+def test_numpy_float_detection_without_numpy():
+    """Test NumPy floats are recognised without importing NumPy."""
+    for type_name in ("float16", "float32", "float64"):
+        fake = _fake_numpy_float(type_name, 1.5)
+        assert type(_as_python_float(fake)) is float
+        assert _as_python_float(fake) == 1.5
+
+    # Any other NumPy type comes back untouched, and so does a lookalike that
+    # is not from NumPy at all.
+    wider = _fake_numpy_float("longdouble", 1.5)
+    assert _as_python_float(wider) is wider
+    outsider = _fake_numpy_float("float64", 1.5)
+    type(outsider).__module__ = "notnumpy"
+    assert _as_python_float(outsider) is outsider
+    assert _as_python_float(1.5) == 1.5
+    assert _as_python_float("x") == "x"
+    assert _as_python_float(None) is None
 
 
 def test_empty_query_evaluation():
