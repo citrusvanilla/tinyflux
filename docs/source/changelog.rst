@@ -4,6 +4,14 @@ Changelog
 Unreleased
 ^^^^^^^^^^
 
+v1.3.2 - December 25, 2026
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+**Bug Fixes:**
+
+* Fixed ``TagQuery.matches()`` and ``TagQuery.search()`` so tags with a
+  ``None`` value are treated as non-matches instead of raising an error.
+
 v1.3.1 - November 17, 2026
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
