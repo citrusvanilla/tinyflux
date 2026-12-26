@@ -742,8 +742,10 @@ def test_numpy_non_float_scalars_behave_as_before():
     """Test every other NumPy scalar is left exactly as it was."""
     np = pytest.importorskip("numpy")
 
-    # Integers, bools and bytes are still refused by the field and tag
-    # validation, as they are for the matching Python types.
+    # An integer, bool or bytes value is refused only when it is truthy: the
+    # guard reads "rhs and not isinstance(...)", so a falsy value such as
+    # np.int64(0) never reaches the type check. The matching Python values
+    # behave the same way, and this change leaves both alone.
     with pytest.raises(TypeError):
         FieldQuery().n == np.int64(2**53 + 1)
 
