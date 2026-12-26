@@ -57,13 +57,51 @@ class _HashableRHS:
         return repr(self._display_value)
 
 
+_NUMPY_FLOAT_TYPES = ("float16", "float32", "float64")
+
+
+def _as_python_float(value: Any) -> Any:
+    """Return a NumPy float scalar as a Python float.
+
+    TinyFlux has no dependency on NumPy, so a NumPy scalar is recognised by
+    its type rather than by importing NumPy. Only the three float scalars are
+    converted, and all three widen to a Python float without losing anything:
+    np.float64 already is a float subclass, and np.float32 and np.float16 are
+    narrower. Everything else is returned unchanged and behaves as it always
+    has, including integers, bools, strings, arrays, masked values, and
+    np.longdouble, whose extra bits a Python float cannot hold.
+
+    Args:
+        value: The right-hand side of a query.
+
+    Returns:
+        A Python float, or the value itself.
+    """
+    if type(value).__module__ != "numpy":
+        return value
+
+    if type(value).__name__ not in _NUMPY_FLOAT_TYPES:
+        return value
+
+    return float(value)
+
+
 def _hashable_rhs(rhs: Any) -> Any:
     """Return a hash key for RHS values that preserves bool identity."""
+    # A NumPy float that is not a float subclass (float32, float16) would hash
+    # under its own type, which no Python float ever matches. Convert it so
+    # that a query built from np.float32(5) is the query built from 5.0.
+    # np.float64 already is a float subclass, so this changes nothing for it.
+    rhs = _as_python_float(rhs)
+
     if isinstance(rhs, bool):
         return _HashableRHS(bool, rhs, rhs)
 
     if isinstance(rhs, (int, float)):
-        return _HashableRHS("number", float(rhs), rhs)
+        # Keep the value as given. int and float still hash equally (1 and
+        # 1.0 stay equivalent), but large ints no longer collapse to the same
+        # float, which made distinct queries compare equal.
+        return _HashableRHS("number", rhs, rhs)
 
     return _HashableRHS(type(rhs), rhs, rhs)
 
@@ -463,6 +501,10 @@ class BaseQuery:
             test_against_rhs: Whether the test should evaluate against RHS.
             hashval: The hash value for the query.
         """
+        # Normalize a NumPy float to a Python float, so that validation, the
+        # hash and the comparison all see the same value.
+        rhs = _as_python_float(rhs)
+
         # Make sure this query has some keys if they are required.
         if self._path_required and not self._path:
             raise RuntimeError(
