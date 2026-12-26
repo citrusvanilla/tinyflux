@@ -857,6 +857,22 @@ def test_search_field_map_index_storage_parity():
     assert db_index.search(query) == [point]
 
 
+def test_search_tag_regex_with_none_tag_value():
+    """Test regex TagQuery search skips None tag values."""
+    t = datetime(2022, 1, 1, tzinfo=timezone.utc)
+    p1 = Point(time=t, tags={"city": "la"})
+    p2 = Point(time=t + timedelta(seconds=1), tags={"city": None})
+    p3 = Point(time=t + timedelta(seconds=2), tags={"other": "la"})
+
+    for auto_index in (False, True):
+        db = TinyFlux(storage=MemoryStorage, auto_index=auto_index)
+        db.insert_multiple([p1, p2, p3])
+
+        assert db.search(TagQuery().city.matches("l.*")) == [p1]
+        assert db.search(TagQuery().city.search("a")) == [p1]
+        assert db.search(~TagQuery().city.search("a")) == [p2, p3]
+
+
 def test_negated_field_query_index_storage_read_parity():
     """Test negated FieldQuery reads match with and without the index."""
     t = datetime(2022, 1, 1, tzinfo=timezone.utc)

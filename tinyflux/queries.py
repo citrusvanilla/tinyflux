@@ -738,6 +738,10 @@ class BaseQuery:
 
         def test(value: Any) -> bool:
             """Test function."""
+            # A tag value can be None, which never matches.
+            if not isinstance(value, str):
+                return False
+
             return re.match(regex, value, flags) is not None
 
         return self._generate_simple_query(
@@ -760,6 +764,10 @@ class BaseQuery:
 
         def test(value: Any) -> bool:
             """Test function."""
+            # A tag value can be None, which never matches.
+            if not isinstance(value, str):
+                return False
+
             return re.search(regex, value, flags) is not None
 
         return self._generate_simple_query(
