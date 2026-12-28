@@ -23,7 +23,6 @@ import shutil
 from tempfile import NamedTemporaryFile
 
 from typing import Any, Iterator, List, Optional, Sequence, Union
-import _csv
 
 from .point import Point
 
@@ -260,17 +259,15 @@ class CSVStorage(Storage):
 
         return True
 
-    def __iter__(self) -> _csv.reader:  # type: ignore
+    def __iter__(self) -> Iterator[CSVStorageItem]:
         """Return a CSV reader object that can be iterated over."""
         self._handle.seek(0)
 
         return csv.reader(self._handle, **self.kwargs)
 
     def __len__(self) -> int:
-        """Return the number of items."""
-        self._handle.seek(0)
-
-        return sum(1 for _ in self._handle)
+        """Count CSV records, which may span multiple physical lines."""
+        return sum(1 for _ in self)
 
     def append(
         self, items: List[CSVStorageItem], temporary: bool = False
