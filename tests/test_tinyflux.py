@@ -8,6 +8,7 @@ from datetime import datetime, timezone, timedelta
 import os
 from pathlib import Path
 import re
+import tracemalloc
 
 import pytest
 
@@ -812,6 +813,28 @@ def test_index_after_remove_without_index(measurement):
         assert db.search(TimeQuery() == point.time) == [point]
         assert db.search(TagQuery().i == point.tags["i"]) == [point]
     assert db.search(MeasurementQuery() == "m") == [p3, p4]
+
+
+@pytest.mark.parametrize("measurement", [None, "m"])
+def test_remove_without_auto_index_does_not_allocate_row_mapping(measurement):
+    """Test that deleting without an index does not map surviving rows."""
+    db = TinyFlux(storage=MemoryStorage, auto_index=False)
+    t = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    removed = Point(time=t, measurement="m", tags={"id": "removed"})
+    kept = Point(time=t, measurement="n")
+    db.insert_multiple([removed] + [kept] * 16_384)
+
+    query = TagQuery().id == "removed"
+    tracemalloc.start()
+    try:
+        assert db.remove(query, measurement) == 1
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert len(db) == 16_384
+    # Room for the temporary storage list, but not a dict of moved rows.
+    assert peak < 768 * 1024
 
 
 def test_insert_after_remove_all():

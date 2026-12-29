@@ -1370,6 +1370,9 @@ class TinyFlux:
         Raises:
             OSError if storage cannot be written to.
         """
+        # A scan can still have a valid index to maintain, e.g. for a
+        # negated field query. Don't track moves if the index is discarded.
+        update_index = self._auto_index and self._index.valid
         use_index = (
             self._index.valid and not _query_contains_negated_field_query(query)
         )
@@ -1397,10 +1400,7 @@ class TinyFlux:
         # A mapping of items' old positions to new ones after update.
         updated_items: Dict[int, int] = {}
 
-        # A counter to keep track of a remaining item's position in storage.
-        new_position = 0
-
-        # A counter of how many items were retained.
+        # The number retained so far is also the next surviving row's position.
         keep_count = 0
 
         # Update with the help of the index.
@@ -1413,10 +1413,9 @@ class TinyFlux:
                     self._storage.append([item], temporary=True)
 
                     # Add to updated_items if the item has a new position.
-                    if i != new_position:
-                        updated_items[i] = new_position
+                    if update_index and i != keep_count:
+                        updated_items[i] = keep_count
 
-                    new_position += 1
                     keep_count += 1
                     continue
 
@@ -1437,10 +1436,9 @@ class TinyFlux:
                         self._storage.append([item], temporary=True)
 
                         # Add to updated_items if the item has a new position.
-                        if i != new_position:
-                            updated_items[i] = new_position
+                        if update_index and i != keep_count:
+                            updated_items[i] = keep_count
 
-                        new_position += 1
                         keep_count += 1
                         continue
 
@@ -1453,10 +1451,9 @@ class TinyFlux:
                     self._storage.append([item], temporary=True)
 
                     # Add to updated_items if the item has a new position.
-                    if i != new_position:
-                        updated_items[i] = new_position
+                    if update_index and i != keep_count:
+                        updated_items[i] = keep_count
 
-                    new_position += 1
                     keep_count += 1
 
         # No items removed, delete temporary memory and do not update storage.
@@ -1471,8 +1468,8 @@ class TinyFlux:
         # Items were updated. Swap storages and clean up.
         self._storage._swap_temp_with_primary()
 
-        # We are auto_indexing, update index. Otherwise, invalidate it.
-        if self._auto_index:
+        # Keep the valid auto-index current; discard any other index.
+        if update_index:
             self._index.remove(removed_items)
             self._index.update(updated_items)
         else:
