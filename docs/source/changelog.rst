@@ -4,6 +4,18 @@ Changelog
 Unreleased
 ^^^^^^^^^^
 
+v1.3.3 - December 29, 2026
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+**Bug Fixes:**
+
+* Kept large integer field queries distinct and made NumPy ``float64`` query
+  values compare like built-in Python floats.
+* Fixed ``len(db)`` to count CSV records rather than physical lines when no
+  valid index is available, so multiline tags do not inflate the count.
+* Kept the time index in sync after deleting points, so later time queries
+  cannot match or delete the wrong rows because of stale row positions.
+
 v1.3.2 - December 25, 2026
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
