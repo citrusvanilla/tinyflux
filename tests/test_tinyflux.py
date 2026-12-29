@@ -114,6 +114,23 @@ def test_len_without_index():
     assert len(db) == 4
 
 
+@pytest.mark.parametrize("auto_index", [False, True])
+def test_len_with_multiline_csv_tag(tmp_path, auto_index):
+    """Count points even when a quoted tag spans several lines."""
+    path = tmp_path / "points.csv"
+    t = datetime(2022, 1, 1, tzinfo=timezone.utc)
+    with TinyFlux(path, auto_index=auto_index) as db:
+        db.insert(Point(time=t, tags={"label": "line1\nline2"}))
+        assert len(db) == 1
+
+        # An out-of-order insert invalidates the index if one was built.
+        db.insert(Point(time=t - timedelta(seconds=1)))
+        assert len(db) == len(db.all()) == 2
+
+    with TinyFlux(path, auto_index=auto_index) as db:
+        assert len(db) == 2
+
+
 def test_iter():
     """Test __iter__ method."""
     db = TinyFlux(storage=MemoryStorage)
