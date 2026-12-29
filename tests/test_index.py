@@ -545,6 +545,24 @@ def test_update():
     assert index._num_items == 3
 
 
+def test_remove_and_update_timestamps():
+    """Test that timestamps keep their storage positions after a removal."""
+    index = Index()
+    t = datetime.now(timezone.utc)
+    p1, p2, p3 = [Point(time=t + timedelta(days=i)) for i in (2, 0, 1)]
+    index.build([p1, p2, p3])
+
+    # Remove p2, so that p3 moves up from position 2 to 1.
+    index.remove({1})
+    index.update({2: 1})
+
+    assert index.get_timestamps() == [p1.time.timestamp(), p3.time.timestamp()]
+    assert index.search(TimeQuery() == p1.time).items == {0}
+    assert index.search(TimeQuery() == p3.time).items == {1}
+    assert index.search(TimeQuery() < p3.time).items == set()
+    assert index.search(TimeQuery() != p1.time).items == {1}
+
+
 def test_get_field_values_measurement_filtering():
     """Test get_field_values with measurement filtering.
 
