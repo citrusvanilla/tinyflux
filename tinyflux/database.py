@@ -1435,6 +1435,12 @@ class TinyFlux:
                     # Not this measurement, keep.
                     if _measurement != measurement:
                         self._storage.append([item], temporary=True)
+
+                        # Add to updated_items if the item has a new position.
+                        if i != new_position:
+                            updated_items[i] = new_position
+
+                        new_position += 1
                         keep_count += 1
                         continue
 
@@ -1445,6 +1451,12 @@ class TinyFlux:
                 # Not a match, keep.
                 else:
                     self._storage.append([item], temporary=True)
+
+                    # Add to updated_items if the item has a new position.
+                    if i != new_position:
+                        updated_items[i] = new_position
+
+                    new_position += 1
                     keep_count += 1
 
         # No items removed, delete temporary memory and do not update storage.

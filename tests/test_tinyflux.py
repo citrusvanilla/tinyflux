@@ -768,6 +768,65 @@ def test_remove(tmpdir):
     assert db.remove(FieldQuery().a == 12345678) == 0
 
 
+def test_time_query_after_remove():
+    """Test that time queries match the right points after a removal."""
+    db = TinyFlux(storage=MemoryStorage)
+    t = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    for day, tag in ((3, "a"), (1, "b"), (2, "a"), (5, "b"), (4, "a")):
+        db.insert(Point(time=t + timedelta(days=day), tags={"s": tag}))
+
+    assert db.remove(TagQuery().s == "b") == 2
+    p2, p3, p4 = db.all()
+
+    assert db.search(TimeQuery() == p2.time) == [p2]
+    assert db.search(TimeQuery() < p4.time) == [p2, p3]
+    assert db.count(TimeQuery() != p3.time) == 2
+    assert db.get_timestamps() == [p3.time, p2.time, p4.time]
+
+    # Nothing is newer than the last point, so nothing is removed.
+    assert db.remove(TimeQuery() > p4.time) == 0
+    assert len(db) == 3
+
+
+@pytest.mark.parametrize("measurement", [None, "m"])
+def test_index_after_remove_without_index(measurement):
+    """Test the index after a removal that had to read the storage."""
+    db = TinyFlux(storage=MemoryStorage)
+    t = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    p1, p2, p3, p4 = [
+        Point(
+            time=t + timedelta(days=i),
+            measurement=name,
+            tags={"i": str(i)},
+            fields={"a": a},
+        )
+        for i, (name, a) in enumerate((("m", 0), ("n", 1), ("m", 1), ("m", 1)))
+    ]
+    db.insert_multiple([p1, p2, p3, p4])
+
+    # Negated field queries are not evaluated with the index.
+    assert db.remove(~(FieldQuery().a == 1), measurement) == 1
+    assert db.index.valid
+
+    for point in (p2, p3, p4):
+        assert db.search(TimeQuery() == point.time) == [point]
+        assert db.search(TagQuery().i == point.tags["i"]) == [point]
+    assert db.search(MeasurementQuery() == "m") == [p3, p4]
+
+
+def test_insert_after_remove_all():
+    """Test that remove_all leaves nothing behind in the index."""
+    db = TinyFlux(storage=MemoryStorage)
+    t = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    db.insert_multiple([Point(time=t) for _ in range(3)])
+    db.remove_all()
+
+    point = Point(time=t)
+    db.insert(point)
+    assert db.count(TimeQuery() != t + timedelta(days=1)) == 1
+    assert db.get_timestamps() == [t]
+
+
 def test_remove_all():
     """Test remove_all method."""
     db = TinyFlux(storage=MemoryStorage)
