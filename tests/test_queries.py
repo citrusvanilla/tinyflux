@@ -680,41 +680,36 @@ def test_large_int_field_query_hash_identity():
     assert (q1 & (TagQuery().b == "x")) != (q2 & (TagQuery().b == "x"))
 
 
-def test_numpy_float_field_query_matches_python_float():
-    """Test a NumPy float builds the same query as its Python float."""
+def test_numpy_float64_field_query_matches_python_float():
+    """Test a NumPy float64 builds the same query as its Python float."""
     np = pytest.importorskip("numpy")
 
     q_float64 = FieldQuery().n == np.float64(1.5)
-    q_float32 = FieldQuery().n == np.float32(1.5)
-    q_float16 = FieldQuery().n == np.float16(1.5)
     q_python = FieldQuery().n == 1.5
-    q_python_int = FieldQuery().n == 1
 
     assert q_float64 == q_python
-    assert q_float32 == q_python
-    assert q_float16 == q_python
-    assert hash(q_float32) == hash(q_python)
-    assert hash(q_float16) == hash(q_python)
-    assert q_float32 != q_python_int
+    assert hash(q_float64) == hash(q_python)
+    assert {q_python: "match"}[q_float64] == "match"
 
-    # A result saved under the Python query is found by the NumPy query, and
-    # the other way round.
     db = TinyFlux(storage=MemoryStorage)
     db.insert(Point(fields={"n": 1.5}))
 
     assert len(db.search(q_python)) == 1
     assert db.search(q_float64) == db.search(q_python)
-    assert db.search(q_float32) == db.search(q_python)
-    assert db.search(q_float16) == db.search(q_python)
 
 
-def test_numpy_float_query_matches_only_the_exact_large_int():
-    """Test a NumPy float query does not match a neighbouring large int."""
+@pytest.mark.parametrize("auto_index", (False, True))
+def test_numpy_float64_query_matches_only_the_exact_large_int(auto_index):
+    """Test a NumPy float64 query does not match a neighbouring large int."""
     np = pytest.importorskip("numpy")
 
-    db = TinyFlux(storage=MemoryStorage)
+    db = TinyFlux(storage=MemoryStorage, auto_index=auto_index)
     db.insert(Point(fields={"n": 2**53}))
     db.insert(Point(fields={"n": 2**53 + 1}))
+    q_float64 = FieldQuery().n == np.float64(2**53)
+    q_exact_int = FieldQuery().n == 2**53 + 1
+    assert q_float64 != q_exact_int
+    assert len({q_float64, q_exact_int}) == 2
 
     # A Python float only ever matches the value it can hold.
     assert [
@@ -724,23 +719,23 @@ def test_numpy_float_query_matches_only_the_exact_large_int():
     # NumPy compares a stored int with a NumPy float by coercing the int, so
     # both rows would match. The query converts the scalar first and matches
     # the single row the Python float query matches.
-    assert [
-        p.fields["n"] for p in db.search(FieldQuery().n == np.float64(2**53))
-    ] == [2**53]
+    assert [p.fields["n"] for p in db.search(q_float64)] == [2**53]
     assert [
         p.fields["n"]
         for p in db.search(FieldQuery().n == np.float64(2**53 + 1))
     ] == [2**53]
 
     # The exact integer query still finds the odd value.
-    assert [
-        p.fields["n"] for p in db.search(FieldQuery().n == 2**53 + 1)
-    ] == [2**53 + 1]
+    assert [p.fields["n"] for p in db.search(q_exact_int)] == [2**53 + 1]
 
 
-def test_numpy_non_float_scalars_behave_as_before():
-    """Test every other NumPy scalar is left exactly as it was."""
+def test_other_numpy_scalars_behave_as_before():
+    """Test that the fix does not add support for other NumPy types."""
     np = pytest.importorskip("numpy")
+
+    for scalar_type in (np.float16, np.float32):
+        with pytest.raises(TypeError):
+            FieldQuery().n == scalar_type(0.1)
 
     # An integer, bool or bytes value is refused only when it is truthy: the
     # guard reads "rhs and not isinstance(...)", so a falsy value such as
@@ -774,16 +769,16 @@ def test_numpy_non_float_scalars_behave_as_before():
 
 
 def test_numpy_float_detection_without_numpy():
-    """Test NumPy floats are recognised without importing NumPy."""
-    for type_name in ("float16", "float32", "float64"):
-        fake = _fake_numpy_float(type_name, 1.5)
-        assert type(_as_python_float(fake)) is float
-        assert _as_python_float(fake) == 1.5
+    """Test NumPy float64 is recognised without importing NumPy."""
+    fake = _fake_numpy_float("float64", 1.5)
+    assert type(_as_python_float(fake)) is float
+    assert _as_python_float(fake) == 1.5
 
     # Any other NumPy type comes back untouched, and so does a lookalike that
     # is not from NumPy at all.
-    wider = _fake_numpy_float("longdouble", 1.5)
-    assert _as_python_float(wider) is wider
+    for type_name in ("float16", "float32", "longdouble"):
+        other = _fake_numpy_float(type_name, 1.5)
+        assert _as_python_float(other) is other
     outsider = _fake_numpy_float("float64", 1.5)
     type(outsider).__module__ = "notnumpy"
     assert _as_python_float(outsider) is outsider
