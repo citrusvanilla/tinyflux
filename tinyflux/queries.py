@@ -57,13 +57,41 @@ class _HashableRHS:
         return repr(self._display_value)
 
 
+def _as_python_float(value: Any) -> Any:
+    """Return a NumPy float64 as a built-in Python float.
+
+    NumPy float64 already passes the float type check, but its comparisons
+    can round large Python integers. Detect it by type without importing
+    NumPy. Other inputs retain their existing behavior.
+
+    Args:
+        value: The right-hand side of a query.
+
+    Returns:
+        A Python float, or the value itself.
+    """
+    if type(value).__module__ != "numpy":
+        return value
+
+    if type(value).__name__ != "float64":
+        return value
+
+    return float(value)
+
+
 def _hashable_rhs(rhs: Any) -> Any:
     """Return a hash key for RHS values that preserves bool identity."""
+    # Use Python's exact int/float comparisons for the key, too.
+    rhs = _as_python_float(rhs)
+
     if isinstance(rhs, bool):
         return _HashableRHS(bool, rhs, rhs)
 
     if isinstance(rhs, (int, float)):
-        return _HashableRHS("number", float(rhs), rhs)
+        # Keep the value as given. int and float still hash equally (1 and
+        # 1.0 stay equivalent), but large ints no longer collapse to the same
+        # float, which made distinct queries compare equal.
+        return _HashableRHS("number", rhs, rhs)
 
     return _HashableRHS(type(rhs), rhs, rhs)
 
@@ -463,6 +491,9 @@ class BaseQuery:
             test_against_rhs: Whether the test should evaluate against RHS.
             hashval: The hash value for the query.
         """
+        # Compare a NumPy float64 as a Python float to avoid rounding ints.
+        rhs = _as_python_float(rhs)
+
         # Make sure this query has some keys if they are required.
         if self._path_required and not self._path:
             raise RuntimeError(
