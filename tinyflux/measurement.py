@@ -369,10 +369,9 @@ class Measurement:
         unset_fields: Union[str, Iterable[str], None] = None,
         unset_tags: Union[str, Iterable[str], None] = None,
     ) -> int:
-        """Update all matching Points in this measurement with new attributes.
+        """Update all Points in this measurement with new attributes.
 
         Args:
-            query: A query.
             time: A datetime object or Callable returning one.
             measurement: A string or Callable returning one.
             tags: A mapping or Callable returning one.
