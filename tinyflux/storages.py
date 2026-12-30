@@ -409,9 +409,7 @@ class CSVStorage(Storage):
             if hasattr(os, "chown"):
                 stat = os.stat(path)
                 try:
-                    os.chown(
-                        self._temp_handle.name, stat.st_uid, stat.st_gid
-                    )
+                    os.chown(self._temp_handle.name, stat.st_uid, stat.st_gid)
                 except PermissionError:
                     pass
 
