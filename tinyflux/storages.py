@@ -346,11 +346,13 @@ class CSVStorage(Storage):
     def _cleanup_temp_storage(self) -> None:
         """Clean up temporary storage."""
         if self._temp_handle is not None:
-            self._temp_handle.close()
-
-            # The file is gone already if it was swapped with the primary.
-            Path(self._temp_handle.name).unlink(missing_ok=True)
-            self._temp_handle = None
+            try:
+                # Closing flushes, which fails again if the disk is full.
+                self._temp_handle.close()
+            finally:
+                # The file is gone already if it replaced the primary.
+                Path(self._temp_handle.name).unlink(missing_ok=True)
+                self._temp_handle = None
 
         return
 
@@ -378,7 +380,7 @@ class CSVStorage(Storage):
             encoding=self._encoding,
             newline="",
             dir=directory,
-            prefix=f".{name}.",
+            prefix=f".{name[:50]}.",
             suffix=".tmp",
             delete=False,
         )
@@ -404,6 +406,14 @@ class CSVStorage(Storage):
             os.fsync(self._temp_handle.fileno())
             self._temp_handle.close()
             shutil.copymode(path, self._temp_handle.name)
+            if hasattr(os, "chown"):
+                stat = os.stat(path)
+                try:
+                    os.chown(
+                        self._temp_handle.name, stat.st_uid, stat.st_gid
+                    )
+                except PermissionError:
+                    pass
 
             # Close the primary storage file object.
             self._handle.close()
