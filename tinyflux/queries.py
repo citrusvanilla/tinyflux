@@ -15,7 +15,7 @@ right-hand side) so that the other consumers of queries, including an Index, may
 use them for their own purposes.
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 import operator
 import re
 from typing import (
@@ -516,6 +516,19 @@ class BaseQuery:
             raise TypeError(
                 "TimeQuery comparison value must be datetime object."
             )
+
+        # Cast a timezone-naive time to UTC as an insert does, treating it as
+        # local time. Points are stored in UTC, and a naive time can't be
+        # compared with them. A mapped query compares the mapped value as is.
+        if (
+            self._point_attr == "_time"
+            and not self._path
+            and isinstance(rhs, datetime)
+            and rhs.tzinfo is None
+        ):
+            rhs = rhs.astimezone(timezone.utc)
+            if hashval is not None:
+                hashval = (*hashval[:-1], _hashable_rhs(rhs))
 
         # Validation for measurement.
         if (

@@ -1090,3 +1090,22 @@ def test_string_and_bool_field_queries():
         t,
     ]
     assert matches(~(FieldQuery().a == "abc")) == [t, f, n, z, none, missing]
+
+
+@pytest.mark.parametrize("auto_index", (False, True))
+def test_naive_time_query_is_local_time(auto_index):
+    """Test a naive time in a TimeQuery is read as local time, like inserts."""
+    t = datetime(2022, 1, 1, tzinfo=timezone.utc)
+    db = TinyFlux(storage=MemoryStorage, auto_index=auto_index)
+    p1, p2, p3 = (Point(time=t + timedelta(hours=h)) for h in range(3))
+    db.insert_multiple([p1, p2, p3])
+
+    # The same instant as p2, as a naive local time.
+    naive = p2.time.astimezone().replace(tzinfo=None)
+
+    assert db.search(TimeQuery() == naive) == [p2]
+    assert db.search(TimeQuery() < naive) == [p1]
+    assert db.search(TimeQuery() >= naive) == [p2, p3]
+    assert db.count(TimeQuery() != naive) == 2
+    assert db.contains(TimeQuery() > naive)
+    assert (TimeQuery() == naive) == (TimeQuery() == p2.time)
