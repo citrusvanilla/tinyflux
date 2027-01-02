@@ -780,3 +780,63 @@ def test_numeric_only_files_from_earlier_releases_read_identically(tmpdir):
     assert db.all()[0].fields == {"x": 1.0, "y": -2.5, "z": None}
     assert db.all()[2].fields == {"x": "on", "y": True}
     db.close()
+
+
+@pytest.mark.parametrize("op", ["update", "remove"])
+def test_failed_rewrite_keeps_database(tmp_path, monkeypatch, op):
+    """A crash while rewriting the database leaves the old data intact."""
+    path = tmp_path / "test.csv"
+    db = TinyFlux(path)
+    db.insert(Point(tags={"a": "1"}))
+    db.insert(Point(tags={"a": "2"}))
+    before = path.read_bytes()
+
+    def crash(src, dst):
+        # Die partway through putting the new data in place.
+        open(dst, "w").close()
+        raise OSError("disk full")
+
+    def crash_before_swap(src, dst):
+        raise OSError("disk full")
+
+    # The old code copied over the live file; the new code renames over it.
+    monkeypatch.setattr("shutil.copy", crash)
+    monkeypatch.setattr("os.replace", crash_before_swap)
+
+    query = TagQuery().a == "1"
+
+    with pytest.raises(OSError):
+        if op == "update":
+            db.update(query, tags={"a": "3"})
+        else:
+            db.remove(query)
+
+    assert path.read_bytes() == before
+    assert os.listdir(tmp_path) == ["test.csv"]
+    assert len(db) == 2
+
+
+@pytest.mark.parametrize("access_mode", ["r+", "w+"])
+def test_rewrite_keeps_permissions_and_symlink(tmp_path, access_mode):
+    """Replacing the database file keeps its mode and any link to it."""
+    target = tmp_path / "data.csv"
+    link = tmp_path / "link.csv"
+    target.touch()
+
+    try:
+        link.symlink_to(target)
+    except OSError:  # pragma: no cover
+        pytest.skip("symlinks not available")
+
+    target.chmod(0o644)
+    mode = target.stat().st_mode
+
+    db = TinyFlux(link, access_mode=access_mode)
+    db.insert(Point(tags={"a": "1"}))
+    db.insert(Point(tags={"a": "2"}))
+    db.remove(TagQuery().a == "1")
+
+    assert link.is_symlink()
+    assert target.stat().st_mode == mode
+    assert len(db) == 1
+    assert sorted(os.listdir(tmp_path)) == ["data.csv", "link.csv"]

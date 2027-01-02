@@ -68,13 +68,12 @@ def temp_storage_op(method: Callable[..., Any]) -> Callable[..., Any]:
         # Init temp storage in the storage class.
         self._storage._init_temp_storage()
 
-        # Invoke op.
-        rst = method(self, *args, **kwargs)
-
-        # Clean-up temp storage.
-        self._storage._cleanup_temp_storage()
-
-        return rst
+        try:
+            # Invoke op.
+            return method(self, *args, **kwargs)
+        finally:
+            # Clean-up temp storage.
+            self._storage._cleanup_temp_storage()
 
     return op
 

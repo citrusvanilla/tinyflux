@@ -1911,3 +1911,18 @@ def test_string_and_bool_fields_in_measurement_and_select():
     assert m.count(FieldQuery().b == True) == 1  # noqa: E712
     assert m.select("fields.s", FieldQuery().s == "y") == ["y"]
     assert db.select("fields.b", FieldQuery().s >= "x") == [True, False]
+
+
+def test_update_recreates_deleted_database(tmp_path):
+    """An open database can rewrite its contents after its path is removed."""
+    path = tmp_path / "test.csv"
+    with TinyFlux(str(path)) as db:
+        db.insert(Point(tags={"a": "1"}))
+        db.insert(Point(tags={"a": "2"}))
+        path.unlink()
+
+        assert db.update(TagQuery().a == "1", tags={"a": "3"}) == 1
+
+    with TinyFlux(str(path)) as db:
+        assert db.count(TagQuery().a == "3") == 1
+        assert db.count(TagQuery().a == "2") == 1

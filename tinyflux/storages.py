@@ -346,8 +346,13 @@ class CSVStorage(Storage):
     def _cleanup_temp_storage(self) -> None:
         """Clean up temporary storage."""
         if self._temp_handle is not None:
-            self._temp_handle.close()
-            self._temp_handle = None
+            try:
+                # Closing flushes, which fails again if the disk is full.
+                self._temp_handle.close()
+            finally:
+                # The file is gone already if it replaced the primary.
+                Path(self._temp_handle.name).unlink(missing_ok=True)
+                self._temp_handle = None
 
         return
 
@@ -364,9 +369,20 @@ class CSVStorage(Storage):
         return datetime.fromisoformat(row[self._timestamp_idx])
 
     def _init_temp_storage(self) -> None:
-        """Initialize temporary storage."""
+        """Initialize temporary storage.
+
+        The file is made next to the database, so that it can replace it
+        atomically.
+        """
+        directory, name = os.path.split(os.path.realpath(self._path))
         self._temp_handle = NamedTemporaryFile(
-            "w+t", encoding=self._encoding, newline="", delete=False
+            "w+t",
+            encoding=self._encoding,
+            newline="",
+            dir=directory,
+            prefix=f".{name[:50]}.",
+            suffix=".tmp",
+            delete=False,
         )
 
         return
@@ -382,19 +398,37 @@ class CSVStorage(Storage):
     def _swap_temp_with_primary(self) -> None:
         """Swap primary data store with temporary data store."""
         if self._temp_handle is not None:
+            # Follow symlinks, so the link itself is not replaced.
+            path = os.path.realpath(self._path)
+
+            # Make sure the new data is on disk before it replaces the old.
+            self._temp_handle.flush()
+            os.fsync(self._temp_handle.fileno())
+            self._temp_handle.close()
+            if os.path.exists(path):
+                shutil.copymode(path, self._temp_handle.name)
+                if hasattr(os, "chown"):
+                    stat = os.stat(path)
+                    try:
+                        os.chown(self._temp_handle.name, stat.st_uid, stat.st_gid)
+                    except PermissionError:
+                        pass
+
             # Close the primary storage file object.
             self._handle.close()
 
-            # Copy auxiliary storage to primary location.
-            shutil.copy(self._temp_handle.name, self._path)
-
-            # Init a new file object with the initial handle reference.
-            self._handle = open(
-                self._path,
-                mode=self._mode,
-                encoding=self._encoding,
-                newline=self._newline,
-            )
+            try:
+                # Atomic: the database is either the old or the new data.
+                os.replace(self._temp_handle.name, path)
+            finally:
+                # Init a new file object with the initial handle reference.
+                # Reopening in a "w" mode would empty the database.
+                self._handle = open(
+                    self._path,
+                    mode="r+" if "w" in self._mode else self._mode,
+                    encoding=self._encoding,
+                    newline=self._newline,
+                )
 
         return
 
