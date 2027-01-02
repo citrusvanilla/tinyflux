@@ -405,13 +405,14 @@ class CSVStorage(Storage):
             self._temp_handle.flush()
             os.fsync(self._temp_handle.fileno())
             self._temp_handle.close()
-            shutil.copymode(path, self._temp_handle.name)
-            if hasattr(os, "chown"):
-                stat = os.stat(path)
-                try:
-                    os.chown(self._temp_handle.name, stat.st_uid, stat.st_gid)
-                except PermissionError:
-                    pass
+            if os.path.exists(path):
+                shutil.copymode(path, self._temp_handle.name)
+                if hasattr(os, "chown"):
+                    stat = os.stat(path)
+                    try:
+                        os.chown(self._temp_handle.name, stat.st_uid, stat.st_gid)
+                    except PermissionError:
+                        pass
 
             # Close the primary storage file object.
             self._handle.close()
